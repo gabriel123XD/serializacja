@@ -1,0 +1,249 @@
+package zadanie4;
+
+import java.io.*;
+import java.util.ArrayList;
+import com.thoughtworks.xstream.XStream;
+import com.thoughtworks.xstream.io.xml.DomDriver;
+import com.thoughtworks.xstream.security.AnyTypePermission;
+//import com.thoughtworks.xstream.*;
+
+public class ONP {
+    private TabStack stack = new TabStack();
+    private ArrayList<Operacja> historia = new ArrayList<>();
+
+    boolean czyPoprawneRownanie(String rownanie) {
+        return rownanie != null && rownanie.endsWith("=");
+    }
+
+    public String obliczOnp(String rownanie) {
+        if (czyPoprawneRownanie(rownanie)) {
+            stack.setSize(0);
+            String wynikTmp = "";
+            Double a, b;
+            for (int i = 0; i < rownanie.length(); i++) {
+                char c = rownanie.charAt(i);
+                if (c >= '0' && c <= '9') {
+                    wynikTmp += c;
+                    if (i + 1 < rownanie.length() && !(rownanie.charAt(i + 1) >= '0' && rownanie.charAt(i + 1) <= '9')) {
+                        stack.push(wynikTmp);
+                        wynikTmp = "";
+                    }
+                } else if (c == '=') {
+                    return stack.pop();
+                } else if (c != ' ') {
+                    b = Double.parseDouble(stack.pop());
+                    if (c == '!') {
+                        stack.push(getFactorial(b) + "");
+                        continue;
+                    }
+                    a = Double.parseDouble(stack.pop());
+                    switch (c) {
+                        case '+': stack.push((a + b) + ""); break;
+                        case '-': stack.push((a - b) + ""); break;
+                        case '*': case 'x': stack.push((a * b) + ""); break;
+                        case '/': 
+                            if (b == 0) throw new ONPException("Dzielenie przez zero!");
+                            stack.push((a / b) + ""); break;
+                        case '^': stack.push(Math.pow(a, b) + ""); break;
+                        case '&': stack.push(Math.pow(a, 1/b) + ""); break;
+                        case '%': stack.push((a % b) + ""); break;
+                        default: throw new ONPException("Nieznany operator!");
+                    }
+                }
+            }
+            return "0.0";
+        } else throw new ONPException("Brak znaku = na koncu!");
+    }
+
+    public static double getFactorial(double a) {
+        if (a < 0) throw new ONPException("Błąd: Silnia z liczby ujemnej!");
+        int result = 1;
+        for(int i=1; i<=a; i++) result *= i;
+        return result;
+    }
+
+    public String przeksztalcNaOnp(String rownanie) {
+        if (!czyPoprawneRownanie(rownanie)) return "null";
+        String wynik = "";
+        stack.setSize(0);
+        for (int i = 0; i < rownanie.length(); i++) {
+            char c = rownanie.charAt(i);
+            if (c >= '0' && c <= '9') {
+                wynik += c;
+                if (i + 1 < rownanie.length() && !(rownanie.charAt(i + 1) >= '0' && rownanie.charAt(i + 1) <= '9'))
+                    wynik += " ";
+            } else {
+                switch (c) {
+                    case '+': case '-':
+                        while (stack.getSize() > 0 && !stack.showValue(stack.getSize() - 1).equals("("))
+                            wynik += stack.pop() + " ";
+                        stack.push(c + "");
+                        break;
+                    case '*': case '/': case 'x': case '%':
+                        while (stack.getSize() > 0 && !stack.showValue(stack.getSize() - 1).equals("(")
+                                && !stack.showValue(stack.getSize() - 1).equals("+")
+                                && !stack.showValue(stack.getSize() - 1).equals("-"))
+                            wynik += stack.pop() + " ";
+                        stack.push(c + "");
+                        break;
+                    case '^': case '&':
+                        while (stack.getSize() > 0 && (stack.showValue(stack.getSize() - 1).equals("^") 
+                                || stack.showValue(stack.getSize() - 1).equals("&")))
+                            wynik += stack.pop() + " ";
+                        stack.push(c + "");
+                        break;
+                    case '!': wynik += "! "; break;
+                    case '(': stack.push("("); break;
+                    case ')':
+                        while (stack.getSize() > 0 && !stack.showValue(stack.getSize() - 1).equals("("))
+                            wynik += stack.pop() + " ";
+                        stack.pop();
+                        break;
+                    case '=':
+                        while (stack.getSize() > 0) wynik += stack.pop() + " ";
+                        wynik += "=";
+                        break;
+                }
+            }
+        }
+        return wynik;
+    }
+
+    public void zapiszBinarnie(String filename) throws IOException {
+        
+        ObjectOutputStream wy = new ObjectOutputStream(new FileOutputStream(filename));
+        wy.writeObject(historia);
+        wy.close();
+    }
+
+    public void zapiszXML(String filename) throws IOException {
+        
+        XStream mapping = new XStream(new DomDriver());
+        FileWriter f = new FileWriter(filename);
+        BufferedWriter out = new BufferedWriter(f);
+        String xml = mapping.toXML(historia);
+        out.write(xml);
+        out.close();
+    }
+
+    public void odczytajXML(String filename) throws IOException {
+
+        String xml = "";
+        String strLine = "";
+        BufferedReader r = new BufferedReader(new FileReader(filename));
+        while ((strLine = r.readLine()) != null) xml += strLine;
+        r.close();
+        XStream mapping = new XStream(new DomDriver());
+        mapping.addPermission(AnyTypePermission.ANY);
+        this.historia = (ArrayList<Operacja>) mapping.fromXML(xml);
+    }
+
+    public static void main(String[] args) {
+        ONP onp = new ONP();
+        String[] testy = {"(2+3)*5=", "4!+2="};
+
+        for (String t : testy) {
+            try {
+                String postacOnp = onp.przeksztalcNaOnp(t);
+                String wynik = onp.obliczOnp(postacOnp);
+                onp.historia.add(new Operacja(t, postacOnp, wynik));
+            } catch (Exception e) { System.err.println(e.getMessage()); }
+        }
+
+        try {
+            onp.zapiszBinarnie(".\\operacje.dat"); 
+            onp.zapiszXML(".\\operacje.xml");       
+            
+            System.out.println("Zapisano pomyślnie obie wersje!");
+            onp.odczytajXML(".\\operacje.xml");
+            for(Operacja o : onp.historia) System.out.println(o);
+        } catch (Exception e) { e.printStackTrace(); }
+    }
+}
+package zadanie4;
+public class ONPException extends RuntimeException {
+    public ONPException(String message) {
+        super(message);
+    }
+}
+package zadanie4;
+
+import java.io.Serializable;
+
+public class Operacja implements Serializable {
+    private static final long serialVersionUID = -7887612267521882048L; // Zgodnie z przykładem teorii
+    private String rownanie;
+    private String onp;
+    private String wynik;
+
+    public Operacja(String rownanie, String onp, String wynik) {
+        this.rownanie = rownanie;
+        this.onp = onp;
+        this.wynik = wynik;
+    }
+
+    @Override
+    public String toString() {
+        return "Równanie: " + rownanie + " | ONP: " + onp + " | Wynik: " + wynik;
+    }
+}
+package zadanie4;
+public class TabStack {
+	private String[] stack = new String[20];
+	private int size = 0;
+	/**
+	 * Metoda zdejmująca wartość ze stosu
+	 * @return wartość z góry stosu
+	 */
+	public String pop(){
+		if (size <= 0) {
+            throw new ONPException(" Próba zdjęcia wartości z pustego stosu!");
+        }
+		size--;
+		return stack[size];
+	}
+	/**
+	 * metoda dokładająca na stos
+	 * @param a - wartość dokładana do stosu
+	 */
+	public void push(String a){
+		if (size >= 20) {
+            throw new ONPException(" Przepełnienie stosu");
+        }
+		stack[size] = a;
+		size++;
+	}
+	/**
+	 * Metoda zwraca tekstową reprezentację stosu
+	 */
+	public String toString(){
+		String tmp = "";
+		for(int i = 0; i < size; i++)
+			tmp += stack[i] + " ";
+		return tmp;
+	}
+	/**
+	 * Metoda zwraca rozmiar stosu
+	 * @return size rozmiar stosu
+	 */
+	public int getSize(){
+		return size;
+	}
+	/**
+	 * Ustawia wartość stosu
+	 * @param i
+	 */
+	public void setSize(int i){
+		size = i;
+	}
+	/**
+	 * Metoda zwraca wartość z określonej pozycji stosu
+	 * @param i pozycja parametru do zobaczenia
+	 * @return wartość stosu
+	 */
+	public String showValue(int i){
+		if(i < size)
+			return stack[i];
+		else return null;
+	}
+}
